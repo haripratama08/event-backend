@@ -14,12 +14,16 @@ if errorlevel 1 if not exist "%~dp0ngrok.exe" (
     exit /b 1
 )
 
-echo [1/3] Menyalakan tunnel ngrok dengan domain gratis akun...
-echo Menghentikan tunnel ngrok lama di PC ini agar domain tidak bentrok...
-taskkill /F /IM ngrok.exe >nul 2>nul
-timeout /t 2 /nobreak >nul
-start "Photobox ngrok Tunnel" cmd /k ""%~dp0tunnel_ngrok.bat""
-timeout /t 4 /nobreak >nul
+set "PUBLIC_BASE_URL=https://tray-presoak-coeditor.ngrok-free.dev"
+echo [1/3] Memeriksa tunnel ngrok yang sudah aktif...
+powershell -NoProfile -Command "try { $t = Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2; if ($t.tunnels | Where-Object { $_.proto -eq 'https' -and $_.config.addr -match '(:|^)3005$' }) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    echo Membuka tunnel ngrok baru ke port 3005...
+    start "Photobox ngrok Tunnel" cmd /k ""%~dp0tunnel_ngrok.bat""
+    timeout /t 4 /nobreak >nul
+) else (
+    echo Tunnel ngrok ke port 3005 sudah aktif; memakai tunnel itu.
+)
 
 set "DIGICAM_EXE=C:\Program Files (x86)\digiCamControl\CameraControl.exe"
 if not exist "%DIGICAM_EXE%" set "DIGICAM_EXE=C:\Program Files\digiCamControl\CameraControl.exe"
@@ -31,12 +35,26 @@ if exist "%DIGICAM_EXE%" (
     echo [INFO] digiCamControl tidak ditemukan. Pastikan dibuka manual bila memakai kamera DSLR.
 )
 
-echo [2/3] Menjalankan API di port 3005...
+echo [2/3] Memeriksa API di port 3005...
 cd /d "%~dp0"
 set "CAMERA_DRIVER=digicam"
 set "DIGICAM_URL=http://127.0.0.1:8080"
-start "Photobox Event API" cmd /k "node app.js"
-timeout /t 2 /nobreak >nul
+powershell -NoProfile -Command "try { $r = Invoke-RestMethod 'http://127.0.0.1:3005/' -TimeoutSec 2; if ($r.name -eq 'Diceritakita') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    netstat -ano -p tcp | findstr /R /C:":3005 .*LISTENING" >nul
+    if errorlevel 1 (
+        echo Menjalankan API baru...
+        start "Photobox Event API" cmd /k "node app.js"
+        timeout /t 2 /nobreak >nul
+    ) else (
+        echo [ERROR] Port 3005 dipakai aplikasi lain, bukan API Photobox.
+        echo Tutup aplikasi yang memakai port 3005, lalu jalankan launcher lagi.
+        pause
+        exit /b 1
+    )
+) else (
+    echo API Photobox di port 3005 sudah aktif; memakai API itu.
+)
 
 echo [3/3] Menjalankan aplikasi kiosk Flutter Windows...
 cd /d "%~dp0..\FRONTEND"
