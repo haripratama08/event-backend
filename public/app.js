@@ -9,8 +9,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const statusText = document.getElementById('statusText');
     const guestNameBadge = document.getElementById('guestNameBadge');
     const expiryTimeBadge = document.getElementById('expiryTimeBadge');
-    const adminHelpCard = document.getElementById('adminHelpCard');
-    const btnChatAdmin = document.getElementById('btnChatAdmin');
 
     const btnDownloadAll = document.getElementById('btnDownloadAll');
     const frameSection = document.getElementById('frameSection');
@@ -59,15 +57,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             statusDot.className = 'status-dot';
             statusText.textContent = 'Masa Unduh Aktif';
             expiryTimeBadge.textContent = `Tersisa ${data.daysRemaining} Hari`;
-        }
-
-        // Pasang link bantuan admin
-        if (data.adminWhatsApp) {
-            adminHelpCard.style.display = 'block';
-            const textWa = encodeURIComponent(
-                `Halo Admin Diceritakita, saya ingin bertanya seputar file foto photobox event saya atas nama ${data.userName} (ID Sesi: ${sessionId}).`
-            );
-            btnChatAdmin.href = `https://wa.me/${data.adminWhatsApp}?text=${textWa}`;
         }
 
         // 1. Tampilkan Foto Berbingkai

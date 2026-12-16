@@ -59,12 +59,11 @@ module.exports = {
     GIF_FRAME_DELAY_MS: Number(process.env.GIF_FRAME_DELAY_MS || 500),
     GIF_MAX_WIDTH: Number(process.env.GIF_MAX_WIDTH || 720),
 
-    // Konfigurasi Kamera & Driver (digicam untuk Windows, gphoto2 untuk Linux, mock untuk test)
-    CAMERA_DRIVER: process.env.CAMERA_DRIVER || 'auto',
+    // Windows kiosk uses digiCamControl; the Linux launcher can select another driver.
+    CAMERA_DRIVER: process.env.CAMERA_DRIVER || (process.platform === 'win32' ? 'digicam' : 'auto'),
     DIGICAM_URL: process.env.DIGICAM_URL || 'http://127.0.0.1:8080',
     DIGICAM_PHOTO_FOLDER: process.env.DIGICAM_PHOTO_FOLDER || defaultDigiCamFolder,
     LIVEVIEW_FPS: Math.max(5, Math.min(60, Number(process.env.LIVEVIEW_FPS || 25))),
 
-    SESSION_EXPIRY_DAYS: Number(process.env.SESSION_EXPIRY_DAYS || 3),
-    ADMIN_WHATSAPP: process.env.ADMIN_WHATSAPP || '628123456789'
+    SESSION_EXPIRY_DAYS: Number(process.env.SESSION_EXPIRY_DAYS || 3)
 };

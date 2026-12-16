@@ -1,7 +1,7 @@
 {
   "camera": {
     "name": "Canon EOS Photobox Event",
-    "driver": "gphoto2",
+    "driver": "digicam",
     "port": "usb"
   },
   "printer": {

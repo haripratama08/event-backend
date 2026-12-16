@@ -110,7 +110,7 @@ module.exports = function (io) {
         // 3. Set active user folder (backward compatibility with Flutter frontend)
         socket.on('set-active-user', (userFolderName) => {
             if (userFolderName && userFolderName.trim() !== '') {
-                session.setActiveUserFolder(userFolderName.trim());
+                session.generateSessionId(userFolderName.trim());
             } else {
                 session.generateSessionId();
             }
@@ -223,7 +223,8 @@ module.exports = function (io) {
                     gifPath = await generateSessionGif(rawPhotoPaths, userFolderPath);
                 }
 
-                // C. Siapkan Link & QR Code untuk Tamu
+                // C. QR membuka portal unduh yang disajikan API lokal melalui tunnel.
+                await networkService.refreshTunnelUrl();
                 const downloadUrl = networkService.buildSessionDownloadUrl(activeFolder);
                 const qrCodeDataUrl = await QRCode.toDataURL(downloadUrl, {
                     width: 480,

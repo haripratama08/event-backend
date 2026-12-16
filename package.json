@@ -1,7 +1,7 @@
 {
   "name": "photobox-event-api",
   "version": "1.0.0",
-  "description": "Backend API Photobox Khusus Event (QR Code Download + Cloudflare Tunnel + Print Selector)",
+  "description": "Backend API Photobox Event (Local Photo QR Portal, Cloudflare/ngrok Tunnels, Print Selector)",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

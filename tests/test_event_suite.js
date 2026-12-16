@@ -79,7 +79,8 @@ async function runTests() {
     assert.strictEqual(preflight.ok, true, 'Preflight harus OK');
     assert.ok(preflight.checks.api.ok, 'API check OK');
     assert.ok(preflight.checks.storage.ok, 'Storage check OK');
-    console.log('✅ [5/8] Preflight Check Lulus (Tanpa dependensi WhatsApp)');
+    assert.ok(preflight.checks.storage.ok, 'Local photo storage check OK');
+    console.log('✅ [5/8] Preflight Check Lulus (penyimpanan lokal aktif)');
 
     // 4. Uji Mulai Sesi Baru dengan Nama Tamu
     const sessionRes = await new Promise((resolve) => {
@@ -123,7 +124,7 @@ async function runTests() {
     assert.strictEqual(resultReady.sessionId, sessionId);
     assert.strictEqual(resultReady.printCopies, 2, 'Jumlah cetak harus sesuai (2)');
     assert.ok(resultReady.qrCodeDataUrl.startsWith('data:image/png;base64,'), 'QR Code Data URL harus valid');
-    assert.ok(resultReady.downloadUrl.includes(`/d/${sessionId}`), 'Download URL harus mengarah ke sesi');
+    assert.ok(resultReady.downloadUrl.includes(`/d/${sessionId}`), 'QR harus mengarah ke portal unduh sesi lokal');
     console.log(`✅ [7/8] Sesi foto SARAH berhasil diproses:`);
     console.log(`   - QR Code Data URL length: ${resultReady.qrCodeDataUrl.length} bytes`);
     console.log(`   - Download URL: ${resultReady.downloadUrl}`);
@@ -133,14 +134,13 @@ async function runTests() {
     const pageHtml = await makeRawRequest(`${serverUrl}/d/${sessionId}`);
     assert.ok(pageHtml.includes('sessionStatusCard'), 'Halaman web harus memuat card status masa unduh');
     assert.ok(pageHtml.includes('guestNameBadge'), 'Halaman web harus memuat badge nama tamu');
-    assert.ok(pageHtml.includes('adminHelpCard'), 'Halaman web harus memuat kartu bantuan admin');
+    assert.ok(!pageHtml.includes('Hubungi Admin via WhatsApp'), 'Halaman sesi tidak menawarkan pengiriman WhatsApp');
 
     const detailsJson = await makeRequest(`${serverUrl}/api/session/${sessionId}/details`);
     assert.strictEqual(detailsJson.ok, true);
     assert.strictEqual(detailsJson.userName, 'SARAH', 'Detail sesi harus mengembalikan nama SARAH');
     assert.strictEqual(detailsJson.isExpired, false, 'Sesi baru tidak boleh expired');
     assert.ok(detailsJson.daysRemaining >= 1, 'Masa aktif minimal 1 hari');
-    assert.ok(detailsJson.adminWhatsApp, 'Kontak admin WhatsApp harus ada');
     assert.ok(detailsJson.frame.includes('Cetak_Frame_'), 'Frame foto harus terdeteksi');
 
     // 7. Uji Halaman Sesi Expired / Tidak Ditemukan
@@ -148,7 +148,7 @@ async function runTests() {
     assert.strictEqual(expiredRes.statusCode, 404, 'Sesi tidak ada/expired harus HTTP 404');
     assert.ok(expiredRes.body.includes('BUDI'), 'Halaman 404 harus menyebut nama tamu BUDI');
     assert.ok(expiredRes.body.includes('KEDALUWARSA / TIDAK DITEMUKAN'), 'Halaman 404 harus memuat label kedaluwarsa');
-    assert.ok(expiredRes.body.includes('wa.me'), 'Halaman 404 harus memuat link direct WhatsApp admin');
+    assert.ok(!expiredRes.body.includes('wa.me'), 'Halaman 404 tidak menggunakan WhatsApp');
 
     // 8. Uji Download ZIP Tamu
     const zipBuffer = await makeBufferRequest(`${serverUrl}/api/session/${sessionId}/zip`);
@@ -157,7 +157,7 @@ async function runTests() {
     assert.strictEqual(zipBuffer[1], 0x4B, 'Byte kedua ZIP harus PK');
     console.log(`✅ [8/8] Verifikasi Lengkap Selesai:`);
     console.log(`   - Status Kadaluarsa: Valid & Aktif (${detailsJson.daysRemaining} hari tersisa)`);
-    console.log(`   - Halaman 404 / Expired: Responsif dengan direct link WA admin`);
+    console.log(`   - Halaman 404 / Expired: Informasi sesi kedaluwarsa tanpa WhatsApp`);
     console.log(`   - ZIP Archive Tamu: ${zipBuffer.length} bytes (Magic byte PK)`);
 
     client.disconnect();

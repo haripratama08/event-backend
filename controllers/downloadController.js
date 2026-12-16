@@ -40,8 +40,7 @@ function getSessionMeta(sessionId, sessionDir) {
         isExpired,
         hoursRemaining,
         daysRemaining,
-        expiryDays,
-        adminWhatsApp: config.ADMIN_WHATSAPP || ''
+        expiryDays
     };
 }
 
@@ -87,10 +86,6 @@ function renderDownloadPage(req, res) {
     const meta = getSessionMeta(sessionId, sessionDir);
 
     if (!sessionData) {
-        const waLink = `https://wa.me/${meta.adminWhatsApp}?text=${encodeURIComponent(
-            `Halo Admin Diceritakita, saya ingin mencari backup foto photobox event yang kedaluwarsa atas nama ${meta.userName} (ID Sesi: ${sessionId}).`
-        )}`;
-
         return res.status(404).send(`
             <!DOCTYPE html>
             <html lang="id">
@@ -105,8 +100,6 @@ function renderDownloadPage(req, res) {
                     h2 { color: #f87171; margin-top: 0; font-size: 22px; }
                     p { color: #94a3b8; line-height: 1.6; font-size: 15px; }
                     .session-pill { background: #0f111a; padding: 8px 12px; border-radius: 10px; font-family: monospace; color: #38bdf8; display: block; margin: 12px 0; word-break: break-all; }
-                    .btn-wa { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #25D366; color: #fff; text-decoration: none; padding: 14px 24px; border-radius: 14px; font-weight: bold; margin-top: 20px; width: 100%; box-sizing: border-box; box-shadow: 0 4px 15px rgba(37, 211, 102, 0.3); transition: transform 0.2s; }
-                    .btn-wa:hover { transform: scale(1.02); }
                 </style>
             </head>
             <body>
@@ -115,10 +108,7 @@ function renderDownloadPage(req, res) {
                     <h2>Foto Tidak Ditemukan</h2>
                     <p>Sesi foto tamu atas nama <b>${meta.userName}</b> telah melewati batas waktu unduh (${meta.expiryDays} hari) atau telah diarsipkan dari server lokal.</p>
                     <span class="session-pill">${sessionId}</span>
-                    <p>Jangan khawatir! Admin kami biasanya menyimpan master backup offline. Hubungi admin untuk bantuan pencarian:</p>
-                    <a class="btn-wa" href="${waLink}" target="_blank">
-                        💬 Hubungi Admin via WhatsApp
-                    </a>
+                    <p>Silakan minta bantuan petugas acara untuk memeriksa penyimpanan foto.</p>
                 </div>
             </body>
             </html>
