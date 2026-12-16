@@ -14,7 +14,7 @@ if errorlevel 1 if not exist "%~dp0ngrok.exe" (
     exit /b 1
 )
 
-set "PUBLIC_BASE_URL=https://tray-presoak-coeditor.ngrok-free.dev"
+set "PUBLIC_BASE_URL="
 echo [1/3] Memeriksa tunnel ngrok yang sudah aktif...
 powershell -NoProfile -Command "try { $t = Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2; if ($t.tunnels | Where-Object { $_.proto -eq 'https' -and $_.config.addr -match '(:|^)3005$' }) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
 if errorlevel 1 (
@@ -23,6 +23,13 @@ if errorlevel 1 (
     timeout /t 4 /nobreak >nul
 ) else (
     echo Tunnel ngrok ke port 3005 sudah aktif; memakai tunnel itu.
+)
+powershell -NoProfile -Command "try { $t = Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2; if ($t.tunnels | Where-Object { $_.proto -eq 'https' -and $_.config.addr -match '(:|^)3005$' }) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] Tunnel ngrok belum aktif di PC ini. Periksa jendela ngrok.
+    echo Jika domain sudah online, hentikan endpoint lama di dashboard ngrok atau PC lain.
+    pause
+    exit /b 1
 )
 
 set "DIGICAM_EXE=C:\Program Files (x86)\digiCamControl\CameraControl.exe"
@@ -57,13 +64,17 @@ if errorlevel 1 (
 )
 
 echo [3/3] Menjalankan aplikasi kiosk Flutter Windows...
-cd /d "%~dp0..\FRONTEND"
+cd /d "%~dp0..\FRONTEND" || (echo [ERROR] Folder FRONTEND tidak ditemukan. & pause & exit /b 1)
+if not exist pubspec.yaml (echo [ERROR] pubspec.yaml tidak ditemukan di folder FRONTEND. & pause & exit /b 1)
 set "FLUTTER_CMD=flutter"
 if exist "C:\flutter_path\flutter3.35.6.bat" set "FLUTTER_CMD=C:\flutter_path\flutter3.35.6.bat"
+if exist "%~dp0..\FRONTEND\flutter\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\flutter\bin\flutter.bat"
+if exist "%~dp0..\FRONTEND\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\bin\flutter.bat"
 if "%FLUTTER_CMD%"=="flutter" (
     where flutter >nul 2>nul
     if errorlevel 1 (
-        echo [ERROR] Flutter tidak ditemukan. Pasang Flutter dengan dukungan Windows desktop.
+        echo [ERROR] Proyek FRONTEND ditemukan, tetapi Flutter SDK tidak ditemukan.
+        echo Tambahkan folder bin dari Flutter SDK ke PATH, lalu buka Command Prompt baru.
         pause
         exit /b 1
     )
