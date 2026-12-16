@@ -15,6 +15,9 @@ if errorlevel 1 if not exist "%~dp0ngrok.exe" (
 )
 
 echo [1/3] Menyalakan tunnel ngrok dengan domain gratis akun...
+echo Menghentikan tunnel ngrok lama di PC ini agar domain tidak bentrok...
+taskkill /F /IM ngrok.exe >nul 2>nul
+timeout /t 2 /nobreak >nul
 start "Photobox ngrok Tunnel" cmd /k ""%~dp0tunnel_ngrok.bat""
 timeout /t 4 /nobreak >nul
 
