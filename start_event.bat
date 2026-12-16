@@ -6,9 +6,6 @@ echo ================================================================
 echo  MEMULAI PHOTOBOX EVENT (ngrok + API + Flutter Windows Kiosk)
 echo ================================================================
 
-set "EVENT_PUBLIC_URL=https://try-presook-coeditor.ngrok-free.dev"
-set "PUBLIC_BASE_URL=%EVENT_PUBLIC_URL%"
-
 where ngrok >nul 2>nul
 if errorlevel 1 if not exist "%~dp0ngrok.exe" (
     echo [ERROR] ngrok tidak ditemukan.
@@ -17,7 +14,7 @@ if errorlevel 1 if not exist "%~dp0ngrok.exe" (
     exit /b 1
 )
 
-echo [1/3] Menyalakan tunnel: %EVENT_PUBLIC_URL%
+echo [1/3] Menyalakan tunnel ngrok dengan domain gratis akun...
 start "Photobox ngrok Tunnel" cmd /k ""%~dp0tunnel_ngrok.bat""
 timeout /t 4 /nobreak >nul
 

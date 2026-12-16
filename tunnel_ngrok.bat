@@ -15,7 +15,7 @@ if errorlevel 1 (
     )
 )
 
-echo Membuka https://try-presook-coeditor.ngrok-free.dev ke API localhost port 3005...
+echo Membuka API localhost port 3005 dengan domain gratis ngrok akun...
 echo Biarkan jendela ini terbuka selama acara.
-"%TUNNEL_EXE%" http 3005 --url https://try-presook-coeditor.ngrok-free.dev
+"%TUNNEL_EXE%" http 3005
 pause
