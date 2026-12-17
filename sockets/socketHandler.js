@@ -79,11 +79,23 @@ module.exports = function (io) {
     io.on('connection', async (socket) => {
         logger.info('client_connected', { id: socket.id });
 
+        socket.on('get-frames', () => {
+            try {
+                const frames = fs.readJsonSync(config.FRAMES_DATA_FILE);
+                socket.emit('frames-list', frames.map((frame) => ({
+                    ...frame,
+                    asset_path: `http://127.0.0.1:${config.PORT}/frames/${encodeURIComponent(path.basename(frame.asset_path))}`
+                })));
+            } catch (error) {
+                logger.warn('frames_data_load_failed', { error: error.message });
+                socket.emit('frames-list', []);
+            }
+        });
+
         // Kirim status awal kamera ke client saat terhubung
-        try {
-            const camStatus = await cameraService.getCameraStatus();
-            socket.emit('camera-status', camStatus);
-        } catch (e) {}
+        cameraService.getCameraStatus()
+            .then((camStatus) => socket.emit('camera-status', camStatus))
+            .catch(() => {});
 
         // 1. Preflight check
         socket.on('preflight-check', async () => {

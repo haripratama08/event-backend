@@ -63,10 +63,23 @@ if errorlevel 1 (
     echo API Photobox di port 3005 sudah aktif; memakai API itu.
 )
 
+echo Menunggu API siap...
+powershell -NoProfile -Command "$ok=$false; for ($i=0; $i -lt 30; $i++) { try { $r=Invoke-RestMethod 'http://127.0.0.1:3005/' -TimeoutSec 2; if ($r.name -eq 'Diceritakita') { $ok=$true; break } } catch {}; Start-Sleep -Seconds 1 }; if (-not $ok) { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] API belum siap. Periksa jendela Photobox Event API.
+    pause
+    exit /b 1
+)
+
 echo [3/3] Menjalankan aplikasi kiosk Flutter Windows...
 cd /d "%~dp0..\FRONTEND" || (echo [ERROR] Folder FRONTEND tidak ditemukan. & pause & exit /b 1)
 if not exist pubspec.yaml (echo [ERROR] pubspec.yaml tidak ditemukan di folder FRONTEND. & pause & exit /b 1)
+if exist "build\windows\x64\runner\Release\photobox_pro.exe" (
+    start "Photobox Event Kiosk" /d "%CD%\build\windows\x64\runner\Release" "%CD%\build\windows\x64\runner\Release\photobox_pro.exe"
+    exit /b 0
+)
 set "FLUTTER_CMD=flutter"
+if exist "%USERPROFILE%\flutter\bin\flutter.bat" set "PATH=%USERPROFILE%\flutter\bin;%PATH%"
 if exist "C:\flutter_path\flutter3.35.6.bat" set "FLUTTER_CMD=C:\flutter_path\flutter3.35.6.bat"
 if exist "%~dp0..\FRONTEND\flutter\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\flutter\bin\flutter.bat"
 if exist "%~dp0..\FRONTEND\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\bin\flutter.bat"
