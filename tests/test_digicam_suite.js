@@ -8,7 +8,7 @@ const sharp = require('sharp');
 // Set port dan environment khusus untuk pengujian digiCamControl
 const TEST_PORT = 3099;
 const MOCK_DIGICAM_PORT = 8899;
-const TEST_TMP_DIR = path.join(__dirname, '..', 'runtime', 'test-digicam');
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'test-digicam-'));
 const TEST_DIGICAM_WATCH_DIR = path.join(TEST_TMP_DIR, 'digicam_session');
 const TEST_SESSION_DIR = path.join(TEST_TMP_DIR, 'photos');
 
@@ -23,7 +23,7 @@ process.env.MOCK_PRINTER = 'true';
 const config = require('../config/config');
 const { app, server } = require('../app');
 const cameraService = require('../services/cameraService');
-const session = require('../state/session');
+const { once } = require('events');
 
 // Server tiruan digiCamControl HTTP API
 let mockDigiCamServer = null;
@@ -158,6 +158,8 @@ async function runDigiCamTestSuite() {
         socketClient.on('connect_error', reject);
     });
 
+    socketClient.emit('start-new-session', { userName: 'Windows' });
+    const [{ sessionId }] = await once(socketClient, 'session-started');
     const receivedFrameBase64 = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timeout menunggu liveview-frame')), 5000);
         socketClient.on('liveview-frame', (base64Data) => {
@@ -176,10 +178,6 @@ async function runDigiCamTestSuite() {
     console.log(`✅ [6/8] Live View streaming Socket.IO berhasil menerima frame (~${receivedFrameBase64.length} bytes base64)`);
 
     // 7. Uji Pengambilan Foto (take-photo via digiCamControl)
-    session.setActiveUserFolder('EVT_TEST_WINDOWS_001');
-    const userFolder = path.join(TEST_SESSION_DIR, 'EVT_TEST_WINDOWS_001');
-    fs.ensureDirSync(userFolder);
-
     const photoResult = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timeout menunggu photo-ready / photo-taken')), 15000);
         let readyReceived = null;
@@ -204,8 +202,8 @@ async function runDigiCamTestSuite() {
         socketClient.emit('take-photo');
     });
 
-    assert.ok(photoResult.readyReceived.url.includes('EVT_TEST_WINDOWS_001'), 'URL photo-ready harus valid');
-    assert.ok(photoResult.takenReceived.url.includes('EVT_TEST_WINDOWS_001'), 'URL photo-taken harus valid');
+    assert.ok(photoResult.readyReceived.url.includes(sessionId), 'URL photo-ready harus valid');
+    assert.ok(photoResult.takenReceived.url.includes(sessionId), 'URL photo-taken harus valid');
     assert.ok(fs.existsSync(photoResult.readyReceived.localPath), 'File hasil foto harus tersimpan di session folder');
 
     // Verifikasi metadata berkas foto menggunakan sharp

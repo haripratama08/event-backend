@@ -1,6 +1,3 @@
-let activeUserFolder = 'EVT_DEFAULT';
-let currentSessionId = null;
-
 const sanitizeUserName = (raw) => {
     if (!raw || typeof raw !== 'string') return 'GUEST';
     const clean = raw.trim()
@@ -28,23 +25,12 @@ const parseSessionId = (sessionId) => {
 module.exports = {
     sanitizeUserName,
     parseSessionId,
-    getActiveUserFolder: () => activeUserFolder,
-    setActiveUserFolder: (folder) => {
-        activeUserFolder = folder;
-    },
-    getCurrentSessionId: () => currentSessionId,
-    setCurrentSessionId: (id) => {
-        currentSessionId = id;
-    },
     generateSessionId: (userNameInput) => {
         const now = new Date();
-        const ymd = now.toISOString().slice(0, 10).replace(/-/g, '');
+        const ymd = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('');
         const time = now.toTimeString().slice(0, 8).replace(/:/g, '');
-        const random = Math.floor(100 + Math.random() * 900);
+        const random = require('crypto').randomBytes(8).toString('hex');
         const namePart = sanitizeUserName(userNameInput);
-        const id = `EVT_${ymd}_${time}_${namePart}_${random}`;
-        activeUserFolder = id;
-        currentSessionId = id;
-        return id;
+        return `EVT_${ymd}_${time}_${namePart}_${random}`;
     }
 };

@@ -1,6 +1,5 @@
 const http = require('http');
-const path = require('path');
-const fs = require('fs-extra');
+const { once } = require('events');
 const { io: Client } = require('socket.io-client');
 const assert = require('assert');
 
@@ -8,6 +7,7 @@ const assert = require('assert');
 process.env.NODE_ENV = 'test';
 process.env.MOCK_PRINTER = 'true';
 process.env.PORT = '3088';
+process.env.PUBLIC_BASE_URL = 'http://127.0.0.1:3088';
 process.env.CAMERA_DRIVER = 'mock';
 process.env.PRINT_WIDTH = '1200';
 process.env.PRINT_HEIGHT = '1800';
@@ -83,8 +83,9 @@ async function runTests() {
     console.log('✅ [5/8] Preflight Check Lulus (penyimpanan lokal aktif)');
 
     // 4. Uji Mulai Sesi Baru dengan Nama Tamu
+    const key = require('crypto').randomUUID();
     const sessionRes = await new Promise((resolve) => {
-        client.emit('start-new-session', { userName: 'Sarah' });
+        client.emit('start-new-session', { userName: 'Sarah', key });
         client.on('session-started', resolve);
     });
     const sessionId = sessionRes.sessionId;
@@ -92,20 +93,31 @@ async function runTests() {
     assert.ok(sessionId.includes('_SARAH_'), 'Session ID harus memuat nama SARAH');
     console.log(`✅ [6/8] Sesi tamu baru dengan nama terstruktur berhasil dibuat: ${sessionId}`);
 
-    // Buat 3 mock photo di folder sesi
-    const sessionFolder = path.join(config.BASE_PHOTO_FOLDER, sessionId);
-    fs.ensureDirSync(sessionFolder);
-    const mockPhotos = [];
-    const sharp = require('sharp');
-    for (let i = 1; i <= 3; i++) {
-        const photoPath = path.join(sessionFolder, `IMG_${Date.now()}_${i}.jpg`);
-        await sharp({
-            create: { width: 600, height: 400, channels: 3, background: { r: 50 * i, g: 80, b: 120 } }
-        }).jpeg().toFile(photoPath);
-        mockPhotos.push(photoPath);
+    const shots = [];
+    for (let i = 0; i < 4; i++) {
+        client.emit('set-active-user', 'Sarah');
+        client.emit('take-photo');
+        const [shot] = await once(client, 'photo-ready');
+        assert.ok(shot.url.includes(sessionId));
+        shots.push(shot);
     }
+    client.disconnect();
+    client.connect();
+    await once(client, 'connect');
+    client.emit('start-new-session', { userName: 'Sarah', key });
+    const [resumed] = await once(client, 'session-started');
+    assert.strictEqual(resumed.sessionId, sessionId);
+    const other = Client(serverUrl);
+    await once(other, 'connect');
+    other.emit('start-new-session', { userName: 'Other' });
+    const [otherSession] = await once(other, 'session-started');
+    assert.notStrictEqual(otherSession.sessionId, sessionId);
+    other.emit('send-results', { photos: [shots[0].url] });
+    await once(other, 'session-error');
+    other.disconnect();
 
-    // 5. Uji Send-Results (Rendering Kolase + Generate QR Code + Spool Print)
+    // Select only three for the frame, including all four originals in downloads.
+    const mockPhotos = shots.slice(1).map(shot => shot.url + '?v=1');
     const resultReady = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timeout menunggu session-results-ready')), 30000);
         client.emit('send-results', {
@@ -120,6 +132,10 @@ async function runTests() {
         });
     });
 
+    client.emit('send-results', { frameName: 'anniversary_1_year', photos: mockPhotos, generateGif: false, requestId: 2 });
+    const [retry] = await once(client, 'session-results-ready');
+    assert.strictEqual(retry.collageUrl, resultReady.collageUrl);
+    assert.strictEqual(retry.requestId, 2);
     assert.strictEqual(resultReady.ok, true);
     assert.strictEqual(resultReady.sessionId, sessionId);
     assert.strictEqual(resultReady.printStatus, 'SKIPPED');
@@ -139,6 +155,7 @@ async function runTests() {
 
     const detailsJson = await makeRequest(`${serverUrl}/api/session/${sessionId}/details`);
     assert.strictEqual(detailsJson.ok, true);
+    assert.strictEqual(detailsJson.rawPhotos.length, 4);
     assert.strictEqual(detailsJson.userName, 'SARAH', 'Detail sesi harus mengembalikan nama SARAH');
     assert.strictEqual(detailsJson.isExpired, false, 'Sesi baru tidak boleh expired');
     assert.ok(detailsJson.daysRemaining >= 1, 'Masa aktif minimal 1 hari');
@@ -153,6 +170,7 @@ async function runTests() {
 
     // 8. Uji Download ZIP Tamu
     const zipBuffer = await makeBufferRequest(`${serverUrl}/api/session/${sessionId}/zip`);
+    for (const shot of shots) assert.ok(zipBuffer.includes(shot.filename));
     assert.ok(zipBuffer.length > 500, 'ZIP file harus berisi data gambar');
     assert.strictEqual(zipBuffer[0], 0x50, 'Byte pertama ZIP harus PK');
     assert.strictEqual(zipBuffer[1], 0x4B, 'Byte kedua ZIP harus PK');

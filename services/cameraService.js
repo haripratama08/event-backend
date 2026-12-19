@@ -206,15 +206,14 @@ function startLiveView(io) {
 
         const frameIntervalMs = Math.floor(1000 / config.LIVEVIEW_FPS);
 
+        let readingFrame = false;
         liveViewTimer = setInterval(async () => {
-            if (!isLiveViewActive || isCaptureInProgress) return;
-
+            if (!isLiveViewActive || isCaptureInProgress || readingFrame) return;
+            readingFrame = true;
             try {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 800);
-                const res = await fetch(`${config.DIGICAM_URL}/liveview.jpg`, { signal: controller.signal });
-                clearTimeout(timeoutId);
-
+                const res = await fetch(config.DIGICAM_URL + '/liveview.jpg', {
+                    signal: AbortSignal.timeout(800)
+                });
                 if (res.ok) {
                     const arrayBuffer = await res.arrayBuffer();
                     const buffer = Buffer.from(arrayBuffer);
@@ -223,7 +222,9 @@ function startLiveView(io) {
                     io.emit('liveview-frame', base64);
                 }
             } catch (err) {
-                // Jangan penuhi log pada setiap tick frame yang terlewat
+                // Retry on the next frame.
+            } finally {
+                readingFrame = false;
             }
         }, frameIntervalMs);
 
@@ -276,6 +277,7 @@ async function capturePhoto(targetFolder) {
         return createMockPhoto(destPath);
     }
 
+    if (isCaptureInProgress) throw new Error('Kamera sedang digunakan');
     isCaptureInProgress = true;
     const wasLiveViewActive = isLiveViewActive;
 
@@ -316,8 +318,7 @@ async function captureDigiCamPhoto(targetFolder, destPath) {
     const foundFile = await waitForNewFileInFolder(watchDir, startTime, 15000);
 
     if (!foundFile) {
-        logger.warn('digicam_photo_timeout_fallback_to_mock', { watchDir, timeoutMs: 15000 });
-        return createMockPhoto(destPath);
+        throw new Error('Foto dari kamera belum diterima. Silakan ulangi.');
     }
 
     // 3. Proses dan simpan foto ke targetFolder dengan kompresi optimal
@@ -334,10 +335,8 @@ async function captureDigiCamPhoto(targetFolder, destPath) {
         logger.info('digicam_photo_saved', { file: destPath, original: foundFile });
         return destPath;
     } catch (processErr) {
-        logger.warn('digicam_sharp_failed_copying_direct', { error: processErr.message });
-        fs.copyFileSync(foundFile, destPath);
-        await fs.remove(foundFile).catch(() => {});
-        return destPath;
+        logger.warn('digicam_processing_failed', { error: processErr.message });
+        throw processErr;
     }
 }
 
@@ -363,7 +362,7 @@ async function waitForNewFileInFolder(folderPath, sinceTime, timeoutMs = 15000) 
                 if (stats.mtimeMs >= (sinceTime - 1500)) {
                     // Pastikan file sudah selesai ditulis (ukuran stabil)
                     await new Promise((r) => setTimeout(r, 250));
-                    return fullPath;
+                    if (stats.size > 0 && fs.statSync(fullPath).size === stats.size) return fullPath;
                 }
             }
         } catch (e) {
@@ -377,13 +376,11 @@ async function waitForNewFileInFolder(folderPath, sinceTime, timeoutMs = 15000) 
  * Capture foto menggunakan gphoto2 (Linux)
  */
 async function captureGphotoPhoto(targetFolder, destPath) {
-    return new Promise((resolve) => {
-        execFile('gphoto2', ['--capture-image-and-download', '--filename', destPath], { timeout: 15000 }, async (err) => {
+    return new Promise((resolve, reject) => {
+        execFile('gphoto2', ['--capture-image-and-download', '--filename', destPath], { timeout: 15000 }, (err) => {
             if (err || !fs.existsSync(destPath)) {
-                logger.warn('gphoto2_failed_fallback_to_mock', { error: err ? err.message : 'File not found' });
-                await createMockPhoto(destPath);
-            } else {
-                logger.info('photo_captured_hardware', { file: destPath });
+                reject(err || new Error('Berkas foto tidak ditemukan'));
+                return;
             }
             resolve(destPath);
         });
@@ -391,7 +388,7 @@ async function captureGphotoPhoto(targetFolder, destPath) {
 }
 
 /**
- * Membuat foto mock untuk keperluan testing atau offline fallback
+ * Membuat foto mock khusus driver simulasi
  */
 async function createMockPhoto(destPath) {
     const timestamp = new Date().toLocaleTimeString();
@@ -446,7 +443,9 @@ async function getSinglePreviewFrame(res) {
  * Watcher folder digiCamControl untuk mengakomodir shutter dari tombol fisik / remote kamera.
  * Ketika kamera dijepret via tombol remote nirkabel, file otomatis diamankan ke sesi yang aktif.
  */
-function initDigiCamWatcher(io, getActiveSessionFolder) {
+function initDigiCamWatcher(getOwner) {
+    if (resolveDriver() !== 'digicam') return;
+    const pending = new Set();
     const watchFolder = config.DIGICAM_PHOTO_FOLDER;
     try {
         fs.ensureDirSync(watchFolder);
@@ -461,14 +460,14 @@ function initDigiCamWatcher(io, getActiveSessionFolder) {
             const sourcePath = path.join(watchFolder, filename);
             if (!fs.existsSync(sourcePath)) return;
 
+            const owner = getOwner();
+            if (!owner || pending.has(sourcePath)) return;
+            pending.add(sourcePath);
+            const sessionFolder = path.join(config.BASE_PHOTO_FOLDER, owner.sessionId);
             // Beri jeda kecil agar digiCam selesai transfer
             setTimeout(async () => {
                 try {
                     if (!fs.existsSync(sourcePath)) return;
-                    const sessionFolder = typeof getActiveSessionFolder === 'function'
-                        ? getActiveSessionFolder()
-                        : config.BASE_PHOTO_FOLDER;
-
                     fs.ensureDirSync(sessionFolder);
                     const destName = `IMG_${Date.now()}_${path.basename(filename)}`;
                     const destPath = path.join(sessionFolder, destName);
@@ -491,11 +490,15 @@ function initDigiCamWatcher(io, getActiveSessionFolder) {
                         localPath: destPath
                     };
 
-                    io.emit('photo-taken', payload);
-                    io.emit('photo-ready', payload);
+                    if (getOwner() === owner) {
+                        owner.socket.emit('photo-taken', payload);
+                        owner.socket.emit('photo-ready', payload);
+                    }
                     logger.info('photo_captured_from_remote_shutter', { file: destPath });
                 } catch (e) {
                     logger.warn('remote_shutter_ingest_failed', { error: e.message });
+                } finally {
+                    pending.delete(sourcePath);
                 }
             }, 300);
         });

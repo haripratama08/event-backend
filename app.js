@@ -56,6 +56,10 @@ app.get('/api/session/:sessionId/details', downloadController.getSessionDetails)
 app.get('/api/session/:sessionId/zip', downloadController.downloadZip);
 app.get('/api/session/:sessionId/download/:filename', downloadController.downloadFile);
 
+app.get('/api/system/portal', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ instanceId: networkService.instanceId });
+});
+
 // Info Jaringan & Status
 app.get('/api/system/network-info', async (req, res) => {
     await networkService.refreshTunnelUrl();

@@ -26,11 +26,7 @@ function getLocalIpAddress() {
  */
 async function detectNgrokTunnel(apiUrl = process.env.NGROK_API_URL || 'http://127.0.0.1:4040/api/tunnels') {
     try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 1000);
-        const res = await fetch(apiUrl, { signal: controller.signal });
-        clearTimeout(timeoutId);
-
+        const res = await fetch(apiUrl, { signal: AbortSignal.timeout(1000) });
         if (!res.ok) return null;
         const data = await res.json();
         if (data && Array.isArray(data.tunnels) && data.tunnels.length > 0) {
@@ -133,7 +129,29 @@ if (process.env.NODE_ENV !== 'test') {
     startTunnelWatcher();
 }
 
+const instanceId = require('crypto').randomUUID();
+
+async function checkPortal() {
+    await refreshTunnelUrl();
+    const baseUrl = resolvePublicBaseUrl();
+    const url = new URL(baseUrl);
+    if (process.env.NODE_ENV !== 'test' && ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(url.hostname)) {
+        throw new Error('Alamat QR hanya dapat dibuka di komputer ini');
+    }
+    const response = await fetch(baseUrl + '/api/system/portal', {
+        headers: { 'ngrok-skip-browser-warning': 'true' },
+        signal: AbortSignal.timeout(3000),
+        cache: 'no-store'
+    });
+    if (!response.ok || (await response.json()).instanceId !== instanceId) {
+        throw new Error('Portal unduhan tidak sesuai dengan kiosk ini');
+    }
+    return baseUrl;
+}
+
 module.exports = {
+    instanceId,
+    checkPortal,
     getLocalIpAddress,
     detectNgrokTunnel,
     refreshTunnelUrl,

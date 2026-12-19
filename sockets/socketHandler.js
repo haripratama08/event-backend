@@ -31,13 +31,10 @@ const runPreflight = async () => {
         checks.frames = { ok: false, detail: 'Folder Frame Tidak Terbaca' };
     }
 
-    // 5. Network / Tunnel (Opsi B)
-    const publicUrl = networkService.resolvePublicBaseUrl();
-    const isTunnel = publicUrl.startsWith('https://');
-    checks.network = {
-        ok: true,
-        detail: isTunnel ? `Cloudflare Tunnel Aktif (${publicUrl})` : `Jaringan Lokal (${publicUrl})`
-    };
+    const portal = networkService.checkPortal().then(
+        url => ({ ok: true, detail: url }),
+        () => ({ ok: false, detail: 'Portal QR tidak terjangkau. Periksa jaringan atau tunnel.' })
+    );
 
     // 6. Camera
     try {
@@ -52,6 +49,7 @@ const runPreflight = async () => {
         checks.camera = { ok: false, detail: `Kamera Error: ${e.message}` };
     }
 
+    checks.network = await portal;
     const allOk = Object.values(checks).every(c => c.ok);
     return {
         ok: allOk,
@@ -61,13 +59,59 @@ const runPreflight = async () => {
 };
 
 module.exports = function (io) {
-    // Inisialisasi background folder watcher untuk digiCamControl jika remote shutter digunakan
-    cameraService.initDigiCamWatcher(io, () => {
-        const activeFolder = session.getActiveUserFolder();
-        return path.join(config.BASE_PHOTO_FOLDER, activeFolder);
-    });
+    const sessions = new Map();
+    let cameraOwner = null;
+    cameraService.initDigiCamWatcher(() => cameraOwner);
 
-    io.on('connection', async (socket) => {
+    io.on('connection', (socket) => {
+        let current = null;
+
+        function releaseCamera() {
+            if (cameraOwner?.socket === socket) {
+                cameraOwner = null;
+                cameraService.stopLiveView();
+            }
+        }
+
+        function beginSession(data) {
+            try {
+                const name = typeof data === 'string' ? data : data?.userName || data?.name;
+                const key = data?.key || require('crypto').randomUUID();
+                if (typeof key !== 'string' || key.length < 16 || key.length > 128) {
+                    throw new Error('Kunci sesi tidak valid');
+                }
+                let entry = sessions.get(key);
+                if (!entry) {
+                    const sessionId = session.generateSessionId(name);
+                    fs.ensureDirSync(path.join(config.BASE_PHOTO_FOLDER, sessionId));
+                    entry = { key, sessionId };
+                    sessions.set(key, entry);
+                    logger.info('session_started', { sessionId });
+                }
+                if (current && current !== entry) {
+                    releaseCamera();
+                    if (current.socket === socket) sessions.delete(current.key);
+                }
+                if (entry.socket && entry.socket !== socket && cameraOwner === entry) {
+                    cameraService.stopLiveView();
+                    cameraOwner = null;
+                }
+                clearTimeout(entry.cleanup);
+                entry.socket = socket;
+                current = entry;
+                socket.emit('session-started', { sessionId: entry.sessionId });
+            } catch (error) {
+                socket.emit('session-error', { error: error.message });
+            }
+        }
+
+        function requireSession(data) {
+            if (!current || current.socket !== socket || (data?.key && data.key !== current.key)) {
+                throw new Error('Sesi foto tidak aktif');
+            }
+            return current;
+        }
+
         logger.info('client_connected', { id: socket.id });
 
         socket.on('get-frames', () => {
@@ -100,35 +144,26 @@ module.exports = function (io) {
             socket.emit('camera-status', camStatus);
         });
 
-        // 2. Start new session (Supports guest/user name)
-        socket.on('start-new-session', (data) => {
-            const rawName = (data && typeof data === 'object') ? (data.userName || data.name) : (typeof data === 'string' ? data : null);
-            const sessionId = session.generateSessionId(rawName);
-            const sessionPath = path.join(config.BASE_PHOTO_FOLDER, sessionId);
-            fs.ensureDirSync(sessionPath);
-            logger.info('session_started', { sessionId, path: sessionPath, guestName: session.parseSessionId(sessionId).userName });
-            socket.emit('session-started', { sessionId });
+        socket.on('start-new-session', beginSession);
+        socket.on('end-session', key => {
+            if (current?.key !== key || current.socket !== socket) return;
+            releaseCamera();
+            sessions.delete(key);
+            current = null;
+        });
+        socket.on('set-active-user', name => {
+            if (!current || current.finished) beginSession(name);
         });
 
-        // 3. Set active user folder (backward compatibility with Flutter frontend)
-        socket.on('set-active-user', (userFolderName) => {
-            if (userFolderName && userFolderName.trim() !== '') {
-                session.generateSessionId(userFolderName.trim());
-            } else {
-                session.generateSessionId();
-            }
-            const activeFolder = session.getActiveUserFolder();
-            fs.ensureDirSync(path.join(config.BASE_PHOTO_FOLDER, activeFolder));
-            logger.info('active_folder_set', { folder: activeFolder });
-        });
-
-        // 4. Live View
         socket.on('start-liveview', () => {
-            cameraService.startLiveView(io);
+            if (!current || current.socket !== socket) return;
+            if (cameraOwner && cameraOwner !== current) return;
+            cameraOwner = current;
+            cameraService.startLiveView(socket);
         });
 
         socket.on('stop-liveview', () => {
-            cameraService.stopLiveView();
+            if (cameraOwner?.socket === socket) cameraService.stopLiveView();
         });
 
         // 4.1 Kontrol Kamera Hardware (digiCamControl / Windows)
@@ -156,28 +191,33 @@ module.exports = function (io) {
         });
 
         // 5. Capture Photo
-        socket.on('take-photo', async () => {
+        socket.on('take-photo', async (data) => {
             try {
-                const activeFolder = session.getActiveUserFolder();
+                const entry = requireSession(data);
+                if (cameraOwner && cameraOwner !== entry) throw new Error('Kamera sedang digunakan');
+                cameraOwner = entry;
+                const activeFolder = entry.sessionId;
                 const userFolderPath = path.join(config.BASE_PHOTO_FOLDER, activeFolder);
                 const savedFile = await cameraService.capturePhoto(userFolderPath);
 
                 const fileName = path.basename(savedFile);
+                if (current !== entry) return;
                 const baseUrl = networkService.resolvePublicBaseUrl();
                 const photoUrl = `${baseUrl}/photos/${encodeURIComponent(activeFolder)}/${encodeURIComponent(fileName)}`;
 
                 const payload = {
+                    requestId: data?.requestId,
                     filename: fileName,
                     url: photoUrl,
                     localPath: savedFile
                 };
 
                 // Kirim event photo-taken dan photo-ready (kompatibilitas penuh Flutter UI)
-                io.emit('photo-taken', payload);
-                io.emit('photo-ready', payload);
+                socket.emit('photo-taken', payload);
+                socket.emit('photo-ready', payload);
             } catch (err) {
                 logger.error('take_photo_failed', { error: err.message });
-                socket.emit('photo-error', { error: err.message });
+                socket.emit('photo-error', { requestId: data?.requestId, error: err.message });
             }
         });
 
@@ -191,41 +231,46 @@ module.exports = function (io) {
                     mergedImageBase64
                 } = data;
 
-                const activeFolder = session.getActiveUserFolder();
+                const entry = requireSession(data);
+                const activeFolder = entry.sessionId;
+                releaseCamera();
                 const userFolderPath = path.join(config.BASE_PHOTO_FOLDER, activeFolder);
                 fs.ensureDirSync(userFolderPath);
 
+                photos = photos.map(photo => {
+                    const file = /^https?:\/\//i.test(photo)
+                        ? path.join(config.BASE_PHOTO_FOLDER, decodeURIComponent(new URL(photo).pathname.replace(/^\/photos\//, '')))
+                        : path.resolve(userFolderPath, photo);
+                    if (path.dirname(file) !== userFolderPath || !/\.(jpe?g|png)$/i.test(file) || !fs.existsSync(file)) {
+                        throw new Error('Foto tidak tersedia dalam sesi ini');
+                    }
+                    return file;
+                });
+                const baseUrl = await networkService.checkPortal();
+                const localNetwork = networkService.getTunnelType() === 'local_ip';
                 logger.info('processing_event_session', {
                     sessionId: activeFolder,
                     frame: frameName,
                     photosCount: photos.length
                 });
 
-                // A. Render frame untuk portal unduh
-                const finalCollagePath = await renderCollage({
-                    mergedImageBase64,
-                    frameName,
-                    photos,
-                    userFolderPath
-                });
-
-                // B. Buat Animasi GIF jika diaktifkan
-                let gifPath = null;
-                if (generateGif && config.GIF_ENABLED) {
-                    const rawPhotoPaths = photos.map(p => {
-                        if (p.startsWith('http')) {
-                            const rel = decodeURIComponent(new URL(p).pathname.replace(/^\/photos\//, ''));
-                            return path.join(config.BASE_PHOTO_FOLDER, rel);
-                        }
-                        return path.isAbsolute(p) ? p : path.join(userFolderPath, p);
-                    }).filter(fs.existsSync);
-
-                    gifPath = await generateSessionGif(rawPhotoPaths, userFolderPath);
+                // Reuse the same render when a client retries after losing its connection.
+                const signature = JSON.stringify([frameName, photos, generateGif]);
+                if (!entry.render || entry.signature !== signature || mergedImageBase64) {
+                    entry.signature = signature;
+                    entry.render = renderCollage({ mergedImageBase64, frameName, photos, userFolderPath })
+                        .then(async finalCollagePath => ({
+                            finalCollagePath,
+                            gifPath: generateGif && config.GIF_ENABLED
+                                ? await generateSessionGif(photos, userFolderPath) : null
+                        }));
+                    const job = entry.render;
+                    job.catch(() => {
+                        if (entry.render === job) entry.render = null;
+                    });
                 }
-
-                // C. QR membuka portal unduh yang disajikan API lokal melalui tunnel.
-                await networkService.refreshTunnelUrl();
-                const downloadUrl = networkService.buildSessionDownloadUrl(activeFolder);
+                const { finalCollagePath, gifPath } = await entry.render;
+                const downloadUrl = baseUrl + '/d/' + encodeURIComponent(activeFolder);
                 const qrCodeDataUrl = await QRCode.toDataURL(downloadUrl, {
                     width: 480,
                     margin: 2,
@@ -235,14 +280,15 @@ module.exports = function (io) {
                     }
                 });
 
-                const baseUrl = networkService.resolvePublicBaseUrl();
                 const collageUrl = `${baseUrl}/photos/${encodeURIComponent(activeFolder)}/${encodeURIComponent(path.basename(finalCollagePath))}`;
                 const gifUrl = gifPath ? `${baseUrl}/photos/${encodeURIComponent(activeFolder)}/${encodeURIComponent(path.basename(gifPath))}` : null;
 
                 const resultPayload = {
                     ok: true,
+                    requestId: data.requestId,
                     sessionId: activeFolder,
                     downloadUrl,
+                    localNetwork,
                     qrCodeDataUrl,
                     collageUrl,
                     gifUrl,
@@ -253,16 +299,23 @@ module.exports = function (io) {
                 logger.info('session_results_ready', { sessionId: activeFolder, downloadUrl });
 
                 // Kirim hasil ke Flutter UI
+                entry.finished = true;
                 socket.emit('session-results-ready', resultPayload);
-                io.emit('session-ready', resultPayload);
+                socket.emit('session-ready', resultPayload);
 
             } catch (fatalError) {
                 logger.error('session_processing_fatal', { error: fatalError.message, stack: fatalError.stack });
-                socket.emit('session-error', { error: fatalError.message });
+                socket.emit('session-error', { requestId: data?.requestId, error: fatalError.message });
             }
         });
 
         socket.on('disconnect', () => {
+            releaseCamera();
+            if (current?.socket === socket) {
+                const entry = current;
+                entry.cleanup = setTimeout(() => sessions.delete(entry.key), 3600000);
+                entry.cleanup.unref();
+            }
             logger.info('client_disconnected', { id: socket.id });
         });
     });
