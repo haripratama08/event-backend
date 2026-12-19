@@ -30,9 +30,13 @@ async function detectNgrokTunnel(apiUrl = process.env.NGROK_API_URL || 'http://1
         if (!res.ok) return null;
         const data = await res.json();
         if (data && Array.isArray(data.tunnels) && data.tunnels.length > 0) {
-            // Utamakan tunnel berprotokol HTTPS
-            const httpsTunnel = data.tunnels.find(t => t.proto === 'https' || (t.public_url && t.public_url.startsWith('https://')));
-            const chosen = httpsTunnel || data.tunnels[0];
+            const matches = data.tunnels.filter(t => {
+                const addr = t.config?.addr;
+                return addr && String(addr).split(':').pop() === String(config.PORT);
+            });
+            const candidates = matches.length ? matches : data.tunnels.filter(t => !t.config?.addr);
+            const httpsTunnel = candidates.find(t => t.proto === 'https' || (t.public_url && t.public_url.startsWith('https://')));
+            const chosen = httpsTunnel || candidates[0];
             if (chosen && chosen.public_url) {
                 return chosen.public_url.replace(/\/+$/, '');
             }

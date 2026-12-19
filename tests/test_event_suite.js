@@ -52,6 +52,7 @@ async function runTests() {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
             tunnels: [
+                { proto: 'https', config: { addr: 'http://localhost:9999' }, public_url: 'https://other.test' },
                 { proto: 'http', public_url: 'http://photobox.ngrok-free.app' },
                 { proto: 'https', public_url: 'https://photobox.ngrok-free.app' }
             ]
@@ -73,9 +74,10 @@ async function runTests() {
 
     // 3. Uji Preflight Check
     const preflight = await new Promise((resolve) => {
-        client.emit('preflight-check');
+        client.emit('preflight-check', { requestId: 7 });
         client.on('preflight-result', resolve);
     });
+    assert.strictEqual(preflight.requestId, 7);
     assert.strictEqual(preflight.ok, true, 'Preflight harus OK');
     assert.ok(preflight.checks.api.ok, 'API check OK');
     assert.ok(preflight.checks.storage.ok, 'Storage check OK');

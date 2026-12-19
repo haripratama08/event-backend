@@ -20,11 +20,10 @@ powershell -NoProfile -Command "try { $t = Invoke-RestMethod 'http://127.0.0.1:4
 if errorlevel 1 (
     echo Membuka tunnel ngrok baru ke port 3005...
     start "Photobox ngrok Tunnel" cmd /k ""%~dp0tunnel_ngrok.bat""
-    timeout /t 4 /nobreak >nul
 ) else (
     echo Tunnel ngrok ke port 3005 sudah aktif; memakai tunnel itu.
 )
-powershell -NoProfile -Command "try { $t = Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2; if ($t.tunnels | Where-Object { $_.proto -eq 'https' -and $_.config.addr -match '(:|^)3005$' }) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+powershell -NoProfile -Command "for ($i=0; $i -lt 15; $i++) { try { $t=Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2; if ($t.tunnels | Where-Object { $_.proto -eq 'https' -and $_.config.addr -match '(:|^)3005$' }) { exit 0 } } catch {}; Start-Sleep -Seconds 1 }; exit 1"
 if errorlevel 1 (
     echo [ERROR] Tunnel ngrok belum aktif di PC ini. Periksa jendela ngrok.
     echo Jika domain sudah online, hentikan endpoint lama di dashboard ngrok atau PC lain.
@@ -34,7 +33,10 @@ if errorlevel 1 (
 
 set "DIGICAM_EXE=C:\Program Files (x86)\digiCamControl\CameraControl.exe"
 if not exist "%DIGICAM_EXE%" set "DIGICAM_EXE=C:\Program Files\digiCamControl\CameraControl.exe"
-if exist "%DIGICAM_EXE%" (
+tasklist /FI "IMAGENAME eq CameraControl.exe" /NH | findstr /I "CameraControl.exe" >nul
+if not errorlevel 1 (
+    echo digiCamControl sudah berjalan.
+) else if exist "%DIGICAM_EXE%" (
     echo Menjalankan digiCamControl...
     start "digiCamControl" "%DIGICAM_EXE%"
     timeout /t 3 /nobreak >nul
@@ -74,10 +76,12 @@ if errorlevel 1 (
 echo [3/3] Menjalankan aplikasi kiosk Flutter Windows...
 cd /d "%~dp0..\FRONTEND" || (echo [ERROR] Folder FRONTEND tidak ditemukan. & pause & exit /b 1)
 if not exist pubspec.yaml (echo [ERROR] pubspec.yaml tidak ditemukan di folder FRONTEND. & pause & exit /b 1)
-if exist "build\windows\x64\runner\Release\photobox_pro.exe" (
-    start "Photobox Event Kiosk" /d "%CD%\build\windows\x64\runner\Release" "%CD%\build\windows\x64\runner\Release\photobox_pro.exe"
-    exit /b 0
+set "RELEASE=build\windows\x64\runner\Release"
+if exist "%RELEASE%\photobox_pro.exe" if exist "%RELEASE%\data\app.so" (
+    powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $stamp=Get-Item 'build\event-build.stamp' -ErrorAction SilentlyContinue; if ($null -eq $stamp) { exit 1 }; $newer=@(Get-ChildItem lib,assets,configs,windows\runner -File -Recurse -Force; Get-Item windows\CMakeLists.txt,pubspec.yaml,pubspec.lock,.env -Force) | Where-Object { $_.LastWriteTimeUtc -gt $stamp.LastWriteTimeUtc } | Select-Object -First 1; if ($newer) { exit 1 }; exit 0"
+    if not errorlevel 1 goto launch
 )
+echo Menyiapkan versi terbaru aplikasi kiosk...
 set "FLUTTER_CMD=flutter"
 if exist "%USERPROFILE%\flutter\bin\flutter.bat" set "PATH=%USERPROFILE%\flutter\bin;%PATH%"
 if exist "C:\flutter_path\flutter3.35.6.bat" set "FLUTTER_CMD=C:\flutter_path\flutter3.35.6.bat"
@@ -92,5 +96,18 @@ if "%FLUTTER_CMD%"=="flutter" (
         exit /b 1
     )
 )
-start "Photobox Event Kiosk" cmd /k ""%FLUTTER_CMD%" run -d windows --release"
+call "%FLUTTER_CMD%" build windows --release
+if errorlevel 1 (
+    echo [ERROR] Build Flutter gagal. Periksa pesan di atas dan versi Flutter SDK.
+    pause
+    exit /b 1
+)
+if not exist "%RELEASE%\photobox_pro.exe" (
+    echo [ERROR] File aplikasi hasil build tidak ditemukan.
+    pause
+    exit /b 1
+)
+echo build-ok>build\event-build.stamp
+:launch
+start "Photobox Event Kiosk" /d "%CD%\%RELEASE%" "%CD%\%RELEASE%\photobox_pro.exe"
 exit /b 0

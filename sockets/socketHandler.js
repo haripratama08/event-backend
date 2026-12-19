@@ -133,9 +133,16 @@ module.exports = function (io) {
             .catch(() => {});
 
         // 1. Preflight check
-        socket.on('preflight-check', async () => {
-            const result = await runPreflight();
-            socket.emit('preflight-result', result);
+        socket.on('preflight-check', async (data) => {
+            const requestId = data?.requestId;
+            try {
+                const result = await runPreflight();
+                socket.emit('preflight-result', { ...result, requestId });
+                if (!result.ok) logger.warn('preflight_failed', result.checks);
+            } catch (error) {
+                logger.error('preflight_error', { error: error.message });
+                socket.emit('preflight-result', { ok: false, requestId });
+            }
         });
 
         // 1.1 Status kamera manual request
