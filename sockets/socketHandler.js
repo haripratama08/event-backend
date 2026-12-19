@@ -3,10 +3,9 @@ const fs = require('fs-extra');
 const QRCode = require('qrcode');
 const config = require('../config/config');
 const session = require('../state/session');
-const { processAndPrint } = require('../controllers/printController');
+const { renderCollage } = require('../controllers/printController');
 const { generateSessionGif } = require('../services/gifService');
 const cameraService = require('../services/cameraService');
-const printerService = require('../services/printerService');
 const networkService = require('../services/networkService');
 const logger = require('../services/logger');
 
@@ -30,14 +29,6 @@ const runPreflight = async () => {
         checks.frames = { ok: frameFiles.length > 0, detail: `${frameFiles.length} Template Frame Terdeteksi` };
     } catch (e) {
         checks.frames = { ok: false, detail: 'Folder Frame Tidak Terbaca' };
-    }
-
-    // 4. Printer
-    try {
-        const pStatus = await printerService.checkPrinterStatus();
-        checks.printer = { ok: pStatus.ok, detail: pStatus.ok ? (pStatus.message || 'Printer Siap') : pStatus.error };
-    } catch (e) {
-        checks.printer = { ok: false, detail: `Printer Error: ${e.message}` };
     }
 
     // 5. Network / Tunnel (Opsi B)
@@ -190,13 +181,12 @@ module.exports = function (io) {
             }
         });
 
-        // 6. Finish Session & Process Results (Print + QR Code generation)
+        // 6. Finish Session & Process Results (QR Code generation)
         socket.on('send-results', async (data) => {
             try {
                 let {
                     frameName,
                     photos = [],
-                    printCopies = 1,
                     generateGif = true,
                     mergedImageBase64
                 } = data;
@@ -208,17 +198,15 @@ module.exports = function (io) {
                 logger.info('processing_event_session', {
                     sessionId: activeFolder,
                     frame: frameName,
-                    photosCount: photos.length,
-                    printCopies
+                    photosCount: photos.length
                 });
 
-                // A. Render Frame & Antrekan ke Printer
-                const finalCollagePath = await processAndPrint({
+                // A. Render frame untuk portal unduh
+                const finalCollagePath = await renderCollage({
                     mergedImageBase64,
                     frameName,
                     photos,
-                    userFolderPath,
-                    printCopies
+                    userFolderPath
                 });
 
                 // B. Buat Animasi GIF jika diaktifkan
@@ -258,8 +246,8 @@ module.exports = function (io) {
                     qrCodeDataUrl,
                     collageUrl,
                     gifUrl,
-                    printCopies,
-                    printStatus: 'QUEUED'
+                    printCopies: 0,
+                    printStatus: 'SKIPPED'
                 };
 
                 logger.info('session_results_ready', { sessionId: activeFolder, downloadUrl });

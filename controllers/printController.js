@@ -3,7 +3,6 @@ const path = require('path');
 const sharp = require('sharp');
 const config = require('../config/config');
 const logger = require('../services/logger');
-const printerService = require('../services/printerService');
 
 let framesData = [];
 try {
@@ -12,43 +11,11 @@ try {
     logger.warn('frames_data_load_failed', { error: e.message });
 }
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-const preparePrintReadyImage = async (sourcePath, baseWidth, baseHeight, density) => {
-    const safeScale = clamp(Number(config.PRINT_SAFE_SCALE) || 0.96, 0.9, 1);
-    const contentWidth = Math.max(1, Math.round(baseWidth * safeScale));
-    const contentHeight = Math.max(1, Math.round(baseHeight * safeScale));
-    const horizontalRoom = baseWidth - contentWidth;
-    const verticalRoom = baseHeight - contentHeight;
-    const left = Math.round(horizontalRoom / 2);
-    const top = Math.round(verticalRoom / 2);
-    const right = horizontalRoom - left;
-    const bottom = verticalRoom - top;
-
-    const parsed = path.parse(sourcePath);
-    const printPath = path.join(parsed.dir, `${parsed.name}_print${parsed.ext}`);
-
-    await sharp(sourcePath)
-        .resize({
-            width: contentWidth,
-            height: contentHeight,
-            fit: 'fill',
-            kernel: sharp.kernel.lanczos3
-        })
-        .extend({ top, bottom, left, right, extendWith: 'copy' })
-        .withMetadata({ density })
-        .png({ compressionLevel: 6, adaptiveFiltering: true })
-        .toFile(printPath);
-
-    return printPath;
-};
-
-const processAndPrint = async ({
+const renderCollage = async ({
     mergedImageBase64,
     frameName,
     photos,
-    userFolderPath,
-    printCopies = 1
+    userFolderPath
 }) => {
     const baseWidth = config.PRINT_WIDTH;
     const baseHeight = config.PRINT_HEIGHT;
@@ -168,19 +135,9 @@ const processAndPrint = async ({
         throw new Error('Gagal merender kolase foto frame');
     }
 
-    // Kirim proses print ke background agar QR code langsung tampil tanpa menunggu spooler printer
-    (async () => {
-        try {
-            const printReadyPath = await preparePrintReadyImage(finalCollagePath, baseWidth, baseHeight, outputDensity);
-            await printerService.printCollage(printReadyPath, printCopies);
-        } catch (e) {
-            logger.warn('print_spool_failed', { error: e.message });
-        }
-    })();
-
     return finalCollagePath;
 };
 
 module.exports = {
-    processAndPrint
+    renderCollage
 };

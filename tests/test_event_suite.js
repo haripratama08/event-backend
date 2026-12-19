@@ -122,7 +122,8 @@ async function runTests() {
 
     assert.strictEqual(resultReady.ok, true);
     assert.strictEqual(resultReady.sessionId, sessionId);
-    assert.strictEqual(resultReady.printCopies, 2, 'Jumlah cetak harus sesuai (2)');
+    assert.strictEqual(resultReady.printStatus, 'SKIPPED');
+    assert.strictEqual(resultReady.printCopies, 0, 'Klien lama juga harus mendapat hasil digital saja');
     assert.ok(resultReady.qrCodeDataUrl.startsWith('data:image/png;base64,'), 'QR Code Data URL harus valid');
     assert.ok(resultReady.downloadUrl.includes(`/d/${sessionId}`), 'QR harus mengarah ke portal unduh sesi lokal');
     console.log(`✅ [7/8] Sesi foto SARAH berhasil diproses:`);
