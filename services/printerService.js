@@ -53,21 +53,19 @@ async function printCollage(filePath, copies = 1) {
     }
 
     if (isWindows) {
-        // Pada Windows, kirim ke printer default via PowerShell atau MSPaint print flag
-        return new Promise((resolve) => {
-            console.log(`🖨️ [WINDOWS PRINT] Mengirim ${numCopies} salinan ke printer default: ${filePath}`);
-            // Menggunakan PowerShell untuk mencetak tanpa popup
-            const psScript = `
-                for ($i = 0; $i -lt ${numCopies}; $i++) {
-                    Start-Process -FilePath "${filePath.replace(/\\/g, '\\\\')}" -Verb Print -PassThru | Out-Null
-                }
-            `;
-            exec(`powershell -Command "${psScript.replace(/\n/g, ' ')}"`, (err) => {
-                if (err) {
-                    logger.warn('windows_print_fallback', { error: err.message });
-                } else {
-                    logger.info('windows_print_success', { copies: numCopies });
-                }
+        return new Promise((resolve, reject) => {
+            const script = [
+                "$ErrorActionPreference = 'Stop'",
+                "for ($i = 0; $i -lt [int]$env:PHOTOBOX_COPIES; $i++) {",
+                "    Start-Process -FilePath $env:PHOTOBOX_FILE -Verb Print",
+                "}"
+            ].join('\n');
+            execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+                env: { ...process.env, PHOTOBOX_FILE: filePath, PHOTOBOX_COPIES: String(numCopies) },
+                windowsHide: true,
+                timeout: 30000
+            }, error => {
+                if (error) return reject(error);
                 resolve({ ok: true, platform: 'windows', copies: numCopies });
             });
         });

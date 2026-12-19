@@ -1,3 +1,4 @@
+const printerService = require('../services/printerService');
 const fs = require('fs-extra');
 const path = require('path');
 const sharp = require('sharp');
@@ -138,6 +139,45 @@ const renderCollage = async ({
     return finalCollagePath;
 };
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+const preparePrintReadyImage = async (sourcePath, baseWidth, baseHeight, density) => {
+    const safeScale = clamp(Number(config.PRINT_SAFE_SCALE) || 0.96, 0.9, 1);
+    const contentWidth = Math.max(1, Math.round(baseWidth * safeScale));
+    const contentHeight = Math.max(1, Math.round(baseHeight * safeScale));
+    const horizontalRoom = baseWidth - contentWidth;
+    const verticalRoom = baseHeight - contentHeight;
+    const left = Math.round(horizontalRoom / 2);
+    const top = Math.round(verticalRoom / 2);
+    const right = horizontalRoom - left;
+    const bottom = verticalRoom - top;
+
+    const parsed = path.parse(sourcePath);
+    const printPath = path.join(parsed.dir, `${parsed.name}_print${parsed.ext}`);
+
+    await sharp(sourcePath)
+        .resize({
+            width: contentWidth,
+            height: contentHeight,
+            fit: 'fill',
+            kernel: sharp.kernel.lanczos3
+        })
+        .extend({ top, bottom, left, right, extendWith: 'copy' })
+        .withMetadata({ density })
+        .png({ compressionLevel: 6, adaptiveFiltering: true })
+        .toFile(printPath);
+
+    return printPath;
+};
+
+async function printResult(file, copies) {
+    const { PRINT_WIDTH: width, PRINT_HEIGHT: height } = config;
+    const density = Math.max(72, Math.round(Math.min(width / 4, height / 6)));
+    const ready = await preparePrintReadyImage(file, width, height, density);
+    return printerService.printCollage(ready, copies);
+}
+
 module.exports = {
+    printResult,
     renderCollage
 };

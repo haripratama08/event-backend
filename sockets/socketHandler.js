@@ -3,7 +3,7 @@ const fs = require('fs-extra');
 const QRCode = require('qrcode');
 const config = require('../config/config');
 const session = require('../state/session');
-const { renderCollage } = require('../controllers/printController');
+const { renderCollage, printResult } = require('../controllers/printController');
 const { generateSessionGif } = require('../services/gifService');
 const cameraService = require('../services/cameraService');
 const networkService = require('../services/networkService');
@@ -60,6 +60,7 @@ const runPreflight = async () => {
 
 module.exports = function (io) {
     const sessions = new Map();
+    const printTickets = new Map();
     let cameraOwner = null;
     cameraService.initDigiCamWatcher(() => cameraOwner);
 
@@ -290,7 +291,16 @@ module.exports = function (io) {
                 const collageUrl = `${baseUrl}/photos/${encodeURIComponent(activeFolder)}/${encodeURIComponent(path.basename(finalCollagePath))}`;
                 const gifUrl = gifPath ? `${baseUrl}/photos/${encodeURIComponent(activeFolder)}/${encodeURIComponent(path.basename(gifPath))}` : null;
 
+                // The capture screen ends its session when the QR screen opens.
+                if (!entry.printToken) {
+                    entry.printToken = require('crypto').randomUUID();
+                    const ticket = { file: finalCollagePath, busy: false, lastRequest: null };
+                    printTickets.set(entry.printToken, ticket);
+                    ticket.cleanup = setTimeout(() => printTickets.delete(entry.printToken), 24 * 3600000);
+                    ticket.cleanup.unref();
+                }
                 const resultPayload = {
+                    printToken: entry.printToken,
                     ok: true,
                     requestId: data.requestId,
                     sessionId: activeFolder,
@@ -313,6 +323,33 @@ module.exports = function (io) {
             } catch (fatalError) {
                 logger.error('session_processing_fatal', { error: fatalError.message, stack: fatalError.stack });
                 socket.emit('session-error', { requestId: data?.requestId, error: fatalError.message });
+            }
+        });
+
+        socket.on('close-result', token => {
+            clearTimeout(printTickets.get(token)?.cleanup);
+            printTickets.delete(token);
+        });
+
+        socket.on('print-result', async (data, reply) => {
+            if (typeof reply !== 'function') return;
+            const { token, copies, requestId } = data || {};
+            const ticket = printTickets.get(token);
+            const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socket.handshake.address);
+            if (!local || socket.handshake.headers['x-forwarded-for'] || !ticket ||
+                !Number.isInteger(copies) || copies < 1 || copies > 10 ||
+                !Number.isSafeInteger(requestId) || ticket.busy || requestId <= ticket.lastRequest) {
+                return reply({ ok: false });
+            }
+            ticket.busy = true;
+            ticket.lastRequest = requestId;
+            try {
+                reply(await printResult(ticket.file, copies));
+            } catch (error) {
+                logger.error('manual_print_failed', { error: error.message });
+                reply({ ok: false });
+            } finally {
+                ticket.busy = false;
             }
         });
 
