@@ -83,7 +83,10 @@ if exist "%RELEASE%\photobox_pro.exe" if exist "%RELEASE%\data\app.so" (
 )
 echo Menyiapkan versi terbaru aplikasi kiosk...
 set "FLUTTER_CMD=flutter"
-if exist "%USERPROFILE%\flutter\bin\flutter.bat" set "PATH=%USERPROFILE%\flutter\bin;%PATH%"
+if exist "%USERPROFILE%\flutter\bin\flutter.bat" (
+    set "PATH=%USERPROFILE%\flutter\bin;%PATH%"
+    set "FLUTTER_CMD=%USERPROFILE%\flutter\bin\flutter.bat"
+)
 if exist "C:\flutter_path\flutter3.35.6.bat" set "FLUTTER_CMD=C:\flutter_path\flutter3.35.6.bat"
 if exist "%~dp0..\FRONTEND\flutter\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\flutter\bin\flutter.bat"
 if exist "%~dp0..\FRONTEND\bin\flutter.bat" set "FLUTTER_CMD=%~dp0..\FRONTEND\bin\flutter.bat"
@@ -96,7 +99,11 @@ if "%FLUTTER_CMD%"=="flutter" (
         exit /b 1
     )
 )
-call "%FLUTTER_CMD%" build windows --release
+if "%FLUTTER_CMD%"=="flutter" (
+    call flutter build windows --release
+) else (
+    call "%FLUTTER_CMD%" build windows --release
+)
 if errorlevel 1 (
     echo [ERROR] Build Flutter gagal. Periksa pesan di atas dan versi Flutter SDK.
     pause
