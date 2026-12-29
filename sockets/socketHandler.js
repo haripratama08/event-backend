@@ -115,7 +115,7 @@ module.exports = function (io) {
         socket.on('get-frames', () => {
             try {
                 const frames = fs.readJsonSync(config.FRAMES_DATA_FILE);
-                socket.emit('frames-list', frames.map((frame) => ({
+                socket.emit('frames-list', frames.filter((frame) => frame.name === 'Deaa & Ilham').map((frame) => ({
                     ...frame,
                     asset_path: `http://127.0.0.1:${config.PORT}/frames/${encodeURIComponent(path.basename(frame.asset_path))}`
                 })));

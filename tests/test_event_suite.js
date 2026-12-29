@@ -72,6 +72,12 @@ async function runTests() {
     });
     console.log('✅ [4/8] Socket.IO Client terhubung');
 
+    const visibleFrames = await new Promise((resolve) => {
+        client.once('frames-list', resolve);
+        client.emit('get-frames');
+    });
+    assert.deepStrictEqual(visibleFrames.map(frame => frame.name), ['Deaa & Ilham']);
+
     // 3. Uji Preflight Check
     const preflight = await new Promise((resolve) => {
         client.emit('preflight-check', { requestId: 7 });
