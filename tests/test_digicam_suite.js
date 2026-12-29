@@ -30,6 +30,7 @@ let mockDigiCamServer = null;
 let lastCommandsReceived = [];
 let isLiveViewOpen = false;
 let mockLiveViewBuffer = null;
+let captureResponseFails = false;
 
 async function createSampleJpeg(width = 640, height = 480, text = 'digiCamControl') {
     return sharp({
@@ -82,8 +83,8 @@ function startMockDigiCamServer(port) {
                     fs.writeFileSync(photoPath, samplePhoto);
                 }, 100);
 
-                res.writeHead(200, { 'Content-Type': 'text/plain' });
-                res.end('OK: Captured');
+                res.writeHead(captureResponseFails ? 503 : 200, { 'Content-Type': 'text/plain' });
+                res.end(captureResponseFails ? 'Response failed after shutter' : 'OK: Captured');
             } else if (req.url.includes('autofocus') || req.url.includes('set')) {
                 res.writeHead(200, { 'Content-Type': 'text/plain' });
                 res.end('OK');
@@ -210,6 +211,15 @@ async function runDigiCamTestSuite() {
     const photoMeta = await sharp(photoResult.readyReceived.localPath).metadata();
     assert.strictEqual(photoMeta.format, 'jpeg');
     console.log(`✅ [7/8] Siklus jepret digiCamControl sukses: file ${photoMeta.width}x${photoMeta.height} px tersimpan & kedua event (photo-ready + photo-taken) diterima`);
+
+    // Respons HTTP bisa gagal setelah kamera menerima perintah. Jangan jepret ulang.
+    captureResponseFails = true;
+    lastCommandsReceived = [];
+    const failedResponsePhoto = await cameraService.capturePhoto(path.join(TEST_SESSION_DIR, sessionId));
+    captureResponseFails = false;
+    assert.ok(fs.existsSync(failedResponsePhoto), 'Foto tetap diterima walaupun respons HTTP gagal');
+    assert.strictEqual(lastCommandsReceived.filter(cmd => cmd.includes('slc=capture')).length, 1);
+    assert.strictEqual(lastCommandsReceived.filter(cmd => cmd.includes('CMD=Capture')).length, 0);
 
     // 8. Uji Remote Shutter Eksternal (Folder Watcher Ingestion)
     const remotePhotoResult = await new Promise(async (resolve, reject) => {

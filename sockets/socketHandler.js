@@ -31,11 +31,6 @@ const runPreflight = async () => {
         checks.frames = { ok: false, detail: 'Folder Frame Tidak Terbaca' };
     }
 
-    const portal = networkService.checkPortal().then(
-        url => ({ ok: true, detail: url }),
-        () => ({ ok: false, detail: 'Portal QR tidak terjangkau. Periksa jaringan atau tunnel.' })
-    );
-
     // 6. Camera
     try {
         const camStatus = await cameraService.getCameraStatus();
@@ -49,8 +44,10 @@ const runPreflight = async () => {
         checks.camera = { ok: false, detail: `Kamera Error: ${e.message}` };
     }
 
-    checks.network = await portal;
-    const allOk = Object.values(checks).every(c => c.ok);
+    checks.network = { ok: true, detail: networkService.resolvePublicBaseUrl() };
+    // Portal is checked again before QR generation; temporary network trouble
+    // must not prevent a local camera session from starting.
+    const allOk = Object.entries(checks).every(([name, check]) => name === 'network' || check.ok);
     return {
         ok: allOk,
         checks,

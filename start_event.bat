@@ -48,6 +48,14 @@ echo [2/3] Memeriksa API di port 3005...
 cd /d "%~dp0"
 set "CAMERA_DRIVER=digicam"
 set "DIGICAM_URL=http://127.0.0.1:8080"
+echo Menunggu web server digiCamControl siap...
+powershell -NoProfile -Command "$ok=$false; for ($i=0; $i -lt 30; $i++) { try { $r=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 400) { $ok=$true; break } } catch {}; Start-Sleep -Seconds 1 }; if (-not $ok) { exit 1 }" >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] Web server digiCamControl di port 8080 belum siap.
+    echo Periksa kamera, aktifkan Web Server pada digiCamControl, lalu jalankan launcher lagi.
+    pause
+    exit /b 1
+)
 powershell -NoProfile -Command "try { $r = Invoke-RestMethod 'http://127.0.0.1:3005/' -TimeoutSec 2; if ($r.name -eq 'Diceritakita') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
 if errorlevel 1 (
     netstat -ano -p tcp | findstr /R /C:":3005 .*LISTENING" >nul

@@ -2,6 +2,8 @@ const { execFile } = require('child_process');
 const fs = require('fs-extra');
 const path = require('path');
 const os = require('os');
+const http = require('http');
+const https = require('https');
 const sharp = require('sharp');
 const config = require('../config/config');
 const logger = require('./logger');
@@ -14,6 +16,7 @@ let liveViewTimer = null;
 let previewBuffer = null;
 let isCaptureInProgress = false;
 let folderWatcher = null;
+let lastCaptureCompletedAt = 0;
 
 /**
  * Menentukan driver kamera yang aktif.
@@ -132,16 +135,20 @@ async function getCameraStatus() {
  */
 async function sendDigiCamCommand(commandPath) {
     const url = `${config.DIGICAM_URL}${commandPath.startsWith('/') ? '' : '/'}${commandPath}`;
-    try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3000);
-        const res = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        return { ok: res.ok, status: res.status };
-    } catch (err) {
-        logger.warn('digicam_command_failed', { command: commandPath, error: err.message });
-        return { ok: false, error: err.message };
-    }
+    return new Promise(resolve => {
+        const transport = url.startsWith('https:') ? https : http;
+        const request = transport.get(url, { agent: false, timeout: 3000 }, response => {
+            response.resume();
+            response.on('end', () => resolve({ ok: response.statusCode >= 200 && response.statusCode < 300, status: response.statusCode }));
+            response.on('error', fail);
+        });
+        function fail(err) {
+            logger.warn('digicam_command_failed', { command: commandPath, error: err.message });
+            resolve({ ok: false, error: err.message });
+        }
+        request.on('timeout', () => request.destroy(new Error('digiCamControl timeout')));
+        request.on('error', fail);
+    });
 }
 
 /**
@@ -288,6 +295,7 @@ async function capturePhoto(targetFolder) {
             return await captureGphotoPhoto(targetFolder, destPath);
         }
     } finally {
+        lastCaptureCompletedAt = Date.now();
         isCaptureInProgress = false;
         // Kembalikan status liveview jika sebelumnya aktif
         if (wasLiveViewActive && isLiveViewActive && driver === 'digicam') {
@@ -304,18 +312,19 @@ async function captureDigiCamPhoto(targetFolder, destPath) {
     const watchDir = config.DIGICAM_PHOTO_FOLDER;
     fs.ensureDirSync(watchDir);
 
+    const existingFiles = new Set(fs.readdirSync(watchDir));
     const startTime = Date.now();
     logger.info('digicam_capture_triggered', { url: config.DIGICAM_URL, watchDir });
 
     // 1. Kirim perintah capture ke digiCamControl
     const captureRes = await sendDigiCamCommand('/?slc=capture');
     if (!captureRes.ok) {
-        logger.warn('digicam_slc_capture_failed_trying_cmd', { error: captureRes.error });
-        await sendDigiCamCommand('/?CMD=Capture');
+        // A timeout does not prove that the camera missed the command.
+        logger.warn('digicam_capture_response_failed_waiting_for_file', { error: captureRes.error, status: captureRes.status });
     }
 
     // 2. Tunggu dan cari berkas baru yang masuk di folder digiCamControl
-    const foundFile = await waitForNewFileInFolder(watchDir, startTime, 15000);
+    const foundFile = await waitForNewFileInFolder(watchDir, startTime, 15000, existingFiles);
 
     if (!foundFile) {
         throw new Error('Foto dari kamera belum diterima. Silakan ulangi.');
@@ -330,7 +339,7 @@ async function captureDigiCamPhoto(targetFolder, destPath) {
             .toFile(destPath);
 
         // Hapus file sumber dari folder sesi digiCam agar tidak menumpuk
-        await fs.remove(foundFile).catch(() => {});
+        await fs.remove(foundFile).catch(err => logger.warn('digicam_source_cleanup_failed', { file: foundFile, error: err.message }));
 
         logger.info('digicam_photo_saved', { file: destPath, original: foundFile });
         return destPath;
@@ -343,7 +352,7 @@ async function captureDigiCamPhoto(targetFolder, destPath) {
 /**
  * Menunggu berkas baru muncul pada folder target dalam batas waktu tertentu
  */
-async function waitForNewFileInFolder(folderPath, sinceTime, timeoutMs = 15000) {
+async function waitForNewFileInFolder(folderPath, sinceTime, timeoutMs = 15000, existingFiles = new Set()) {
     const pollInterval = 200;
     const maxLoops = Math.floor(timeoutMs / pollInterval);
 
@@ -353,7 +362,7 @@ async function waitForNewFileInFolder(folderPath, sinceTime, timeoutMs = 15000) 
 
         try {
             const files = fs.readdirSync(folderPath);
-            const imageFiles = files.filter(f => /\.(jpe?g|png|cr2|cr3|nef|arw)$/i.test(f));
+            const imageFiles = files.filter(f => !existingFiles.has(f) && /\.(jpe?g|png|cr2|cr3|nef|arw)$/i.test(f));
 
             for (const file of imageFiles) {
                 const fullPath = path.join(folderPath, file);
@@ -455,7 +464,7 @@ function initDigiCamWatcher(getOwner) {
 
         folderWatcher = fs.watch(watchFolder, async (eventType, filename) => {
             if (!filename || !/\.(jpe?g|png)$/i.test(filename)) return;
-            if (isCaptureInProgress) return; // Sudah di-handle oleh take-photo
+            if (isCaptureInProgress) return;
 
             const sourcePath = path.join(watchFolder, filename);
             if (!fs.existsSync(sourcePath)) return;
@@ -468,6 +477,7 @@ function initDigiCamWatcher(getOwner) {
             setTimeout(async () => {
                 try {
                     if (!fs.existsSync(sourcePath)) return;
+                    if (isCaptureInProgress || fs.statSync(sourcePath).mtimeMs <= lastCaptureCompletedAt) return;
                     fs.ensureDirSync(sessionFolder);
                     const destName = `IMG_${Date.now()}_${path.basename(filename)}`;
                     const destPath = path.join(sessionFolder, destName);
