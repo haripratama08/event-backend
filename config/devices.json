@@ -7,6 +7,6 @@
   "printer": {
     "name": "PHOTO_EVENT",
     "model": "Epson L8050 Series / DNP / Default",
-    "connection": "usb_or_cups"
+    "connection": "usb"
   }
 }

@@ -344,7 +344,7 @@ module.exports = function (io) {
                 reply(await printResult(ticket.file, copies));
             } catch (error) {
                 logger.error('manual_print_failed', { error: error.message });
-                reply({ ok: false });
+                reply({ ok: false, error: error.message });
             } finally {
                 ticket.busy = false;
             }
