@@ -46,11 +46,7 @@ async function requireUsbPrinter() {
 
     const preferred = printers.find(printer => printer.Name === preferredName);
     if (preferred) return preferred.Name;
-    if (printers.length === 1) return printers[0].Name;
-    if (printers.length === 0) {
-        throw new Error('Tidak ada printer USB yang aktif. Periksa kabel USB, daya printer, dan driver.');
-    }
-    throw new Error(`Ada beberapa printer USB (${printers.map(printer => printer.Name).join(', ')}). Atur PRINTER_NAME untuk memilih printer EVENT.`);
+    throw new Error(`Printer ${preferredName} tidak ditemukan pada port USB yang siap. Periksa kabel USB, daya printer, driver, dan nama antrean.`);
 }
 
 /**

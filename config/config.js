@@ -41,7 +41,7 @@ module.exports = {
         'config/devices.json'
     ),
     LOG_FILE: resolveApiPath(process.env.LOG_FILE, 'state/logs/photobox_event.jsonl'),
-    PRINTER_NAME: process.env.PRINTER_NAME || 'PHOTO_EVENT',
+    PRINTER_NAME: process.env.PRINTER_NAME || 'EPSON L8050 Series',
     PRINTER_AUTO_REBIND: process.env.PRINTER_AUTO_REBIND !== 'false',
     PRINTER_MEDIA: process.env.PRINTER_MEDIA || 'T4X6FULL',
     PRINTER_MEDIA_TYPE: process.env.PRINTER_MEDIA_TYPE || 'PLAIN_HIGH',
