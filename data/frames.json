@@ -237,6 +237,15 @@
         ]
     },
     {
+        "name": "Deaa & Ilham - Lace",
+        "asset_path": "http://localhost:3000/frames/frame_deaa_ilham_lace.png",
+        "slot_count": 2,
+        "slots": [
+            { "t": 0.1022, "l": 0.2362, "w": 0.5275, "h": 0.2445 },
+            { "t": 0.5867, "l": 0.2362, "w": 0.5275, "h": 0.2451 }
+        ]
+    },
+    {
         "name": "Deaa & Ilham",
         "asset_path": "http://localhost:3000/frames/frame_deaa_ilham.png",
         "slot_count": 2,
