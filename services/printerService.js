@@ -1,10 +1,25 @@
 const { execFile } = require('child_process');
 const os = require('os');
+const path = require('path');
 const fs = require('fs-extra');
 const config = require('../config/config');
 const logger = require('./logger');
 
 const isWindows = os.platform() === 'win32';
+
+function findIrfanView() {
+    const candidates = [
+        process.env.IRFANVIEW_PATH,
+        process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'IrfanView', 'i_view64.exe'),
+        process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'IrfanView', 'i_view32.exe'),
+        process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'IrfanView', 'i_view32.exe')
+    ].filter(Boolean);
+    const executable = candidates.find(candidate => fs.existsSync(candidate));
+    if (!executable) {
+        throw new Error('IrfanView tidak ditemukan. Atur IRFANVIEW_PATH di API/.env ke lokasi i_view64.exe atau i_view32.exe.');
+    }
+    return executable;
+}
 
 function run(command, args, options = {}) {
     return new Promise((resolve, reject) => {
@@ -84,42 +99,12 @@ async function printCollage(filePath, copies = 1) {
     const printerQueue = await requireUsbPrinter();
 
     if (isWindows) {
-        return new Promise((resolve, reject) => {
-            const script = [
-                "$ErrorActionPreference = 'Stop'",
-                'Add-Type -AssemblyName System.Drawing',
-                '$image = [System.Drawing.Image]::FromFile($env:PHOTOBOX_FILE)',
-                '$document = New-Object System.Drawing.Printing.PrintDocument',
-                '$document.PrinterSettings.PrinterName = $env:PHOTOBOX_PRINTER',
-                'if (-not $document.PrinterSettings.IsValid) { throw "Printer tidak tersedia" }',
-                '$document.PrinterSettings.Copies = [int]$env:PHOTOBOX_COPIES',
-                '$document.DefaultPageSettings.Landscape = $false',
-                "$paper = $document.PrinterSettings.PaperSizes | Where-Object { $_.Width -eq 400 -and $_.Height -eq 600 } | Select-Object -First 1",
-                'if (-not $paper) { throw "Printer tidak menyediakan ukuran kertas 4x6 inci" }',
-                '$document.DefaultPageSettings.PaperSize = $paper',
-                '$document.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)',
-                '$handler = [System.Drawing.Printing.PrintPageEventHandler] {',
-                '    param($sender, $event)',
-                '    $bounds = $event.MarginBounds',
-                '    $ratio = [Math]::Min($bounds.Width / $image.Width, $bounds.Height / $image.Height)',
-                '    $width = [int]($image.Width * $ratio)',
-                '    $height = [int]($image.Height * $ratio)',
-                '    $x = $bounds.X + [int](($bounds.Width - $width) / 2)',
-                '    $y = $bounds.Y + [int](($bounds.Height - $height) / 2)',
-                '    $event.Graphics.DrawImage($image, $x, $y, $width, $height)',
-                '}',
-                '$document.add_PrintPage($handler)',
-                'try { $document.Print() } finally { $document.Dispose(); $image.Dispose() }'
-            ].join('\n');
-            execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-                env: { ...process.env, PHOTOBOX_FILE: filePath, PHOTOBOX_COPIES: String(numCopies), PHOTOBOX_PRINTER: printerQueue },
-                windowsHide: true,
-                timeout: 30000
-            }, error => {
-                if (error) return reject(error);
-                resolve({ ok: true, platform: 'windows', copies: numCopies });
-            });
-        });
+        const executable = findIrfanView();
+        for (let i = 0; i < numCopies; i++) {
+            await run(executable, [filePath, `/print=${printerQueue}`], { timeout: 60000 });
+        }
+        logger.info('irfanview_print_success', { file: filePath, printer: printerQueue, copies: numCopies });
+        return { ok: true, platform: 'windows', printer: printerQueue, copies: numCopies };
     }
 
     // Pada Linux, gunakan CUPS lp

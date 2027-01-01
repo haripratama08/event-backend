@@ -76,7 +76,7 @@ async function runTests() {
         client.once('frames-list', resolve);
         client.emit('get-frames');
     });
-    assert.deepStrictEqual(visibleFrames.map(frame => frame.name), ['Deaa & Ilham']);
+    assert.deepStrictEqual(visibleFrames.map(frame => frame.name), ['Deaa & Ilham - Lace', 'Deaa & Ilham']);
 
     // 3. Uji Preflight Check
     const preflight = await new Promise((resolve) => {
